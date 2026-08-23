@@ -5,8 +5,9 @@
     android:layout_height="wrap_content"
     android:background="@color/ios_bg"
     android:orientation="vertical"
-    android:paddingBottom="6dp">
+    android:paddingBottom="4dp">
 
+    <!-- 候選字詞列 -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="44dp"
@@ -23,21 +24,63 @@
 
         <TextView
             android:id="@+id/tv_expand_candidates"
-            android:layout_width="40dp"
+            android:layout_width="44dp"
             android:layout_height="match_parent"
             android:gravity="center"
             android:text="∨"
-            android:textColor="@color/ios_text_color"
-            android:textSize="16sp" />
+            android:textColor="@color/ios_subtext_color"
+            android:textSize="18sp" />
     </LinearLayout>
 
+    <!-- 展開後的候選字清單 (預設隱藏) -->
+    <androidx.recyclerview.widget.RecyclerView
+        android:id="@+id/rv_candidates_expanded"
+        android:layout_width="match_parent"
+        android:layout_height="180dp"
+        android:background="@color/ios_bg"
+        android:visibility="gone" />
+
+    <!-- 鍵盤主體 -->
     <LinearLayout
         android:id="@+id/keyboard_rows_container"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
         android:paddingLeft="2dp"
-        android:paddingTop="6dp"
+        android:paddingTop="4dp"
         android:paddingRight="2dp" />
+
+    <!-- iOS 第五列 (小地球 + 空白區 + 麥克風) -->
+    <LinearLayout
+        android:id="@+id/keyboard_bottom_system_row"
+        android:layout_width="match_parent"
+        android:layout_height="44dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingLeft="16dp"
+        android:paddingRight="16dp"
+        android:paddingTop="2dp">
+
+        <TextView
+            android:id="@+id/btn_globe"
+            android:layout_width="44dp"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:text="🌐"
+            android:textSize="22sp" />
+
+        <View
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1" />
+
+        <TextView
+            android:id="@+id/btn_mic"
+            android:layout_width="44dp"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:text="🎙️"
+            android:textSize="22sp" />
+    </LinearLayout>
 
 </LinearLayout>

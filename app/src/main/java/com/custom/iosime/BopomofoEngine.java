@@ -75,8 +75,9 @@ public class BopomofoEngine {
         String code = convertBpmfToCode(bopomofoQuery);
         Cursor cursor = null;
         try {
+            // 1. 完全比對與長詞前綴比對
             cursor = db.rawQuery(
-                "SELECT word, related FROM phonetic WHERE word IS NOT NULL AND (code = ? OR code LIKE ?) ORDER BY (code = ?) DESC, score DESC, length(word) ASC LIMIT 50",
+                "SELECT word, related FROM phonetic WHERE word IS NOT NULL AND (code = ? OR code LIKE ?) ORDER BY (code = ?) DESC, length(word) DESC, score DESC LIMIT 50",
                 new String[]{ code, code + "%", code }
             );
             while (cursor.moveToNext()) {
@@ -99,6 +100,22 @@ public class BopomofoEngine {
         } finally {
             if (cursor != null) cursor.close();
         }
+
+        // 2. 若為多字連打但無直出詞組時，遞迴拆分首字組合
+        if (list.isEmpty() && bopomofoQuery.length() > 1) {
+            for (int len = bopomofoQuery.length() - 1; len >= 1; len--) {
+                String subQuery = bopomofoQuery.substring(0, len);
+                String subCode = convertBpmfToCode(subQuery);
+                try (Cursor subCur = db.rawQuery("SELECT word FROM phonetic WHERE code = ? ORDER BY score DESC LIMIT 10", new String[]{subCode})) {
+                    while (subCur.moveToNext()) {
+                        String w = subCur.getString(0);
+                        if (!list.contains(w)) list.add(w);
+                    }
+                }
+                if (!list.isEmpty()) break;
+            }
+        }
+
         return list;
     }
 }
