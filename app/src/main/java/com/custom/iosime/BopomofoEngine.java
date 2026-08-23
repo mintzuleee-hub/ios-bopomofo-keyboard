@@ -12,8 +12,10 @@ import java.util.List;
 import java.util.Map;
 
 public class BopomofoEngine {
-    private static final String DB_NAME = "phonetic.db";
-    private SQLiteDatabase db;
+    private static final String DB_ZH = "phonetic.db";
+    private static final String DB_EN = "dictionary.db";
+    private SQLiteDatabase dbZh;
+    private SQLiteDatabase dbEn;
     private final Context context;
 
     private static final Map<String, String> BPMF_MAP = new HashMap<>();
@@ -34,28 +36,32 @@ public class BopomofoEngine {
 
     public BopomofoEngine(Context context) {
         this.context = context;
-        initDatabase();
+        initDatabases();
     }
 
-    private void initDatabase() {
-        File dbFile = context.getDatabasePath(DB_NAME);
-        if (!dbFile.exists() || dbFile.length() < 1000000) {
+    private void initDatabases() {
+        copyAssetDb(DB_ZH);
+        copyAssetDb(DB_EN);
+        try {
+            dbZh = SQLiteDatabase.openDatabase(context.getDatabasePath(DB_ZH).getPath(), null, SQLiteDatabase.OPEN_READONLY);
+        } catch (Exception e) {}
+        try {
+            dbEn = SQLiteDatabase.openDatabase(context.getDatabasePath(DB_EN).getPath(), null, SQLiteDatabase.OPEN_READONLY);
+        } catch (Exception e) {}
+    }
+
+    private void copyAssetDb(String dbName) {
+        File dbFile = context.getDatabasePath(dbName);
+        if (!dbFile.exists() || dbFile.length() < 1000) {
             dbFile.getParentFile().mkdirs();
-            try (InputStream is = context.getAssets().open(DB_NAME);
+            try (InputStream is = context.getAssets().open(dbName);
                  FileOutputStream fos = new FileOutputStream(dbFile)) {
                 byte[] buffer = new byte[16384];
                 int read;
                 while ((read = is.read(buffer)) != -1) {
                     fos.write(buffer, 0, read);
                 }
-            } catch (Exception e) {
-                e.printStackTrace();
-            }
-        }
-        try {
-            db = SQLiteDatabase.openDatabase(dbFile.getPath(), null, SQLiteDatabase.OPEN_READONLY);
-        } catch (Exception e) {
-            e.printStackTrace();
+            } catch (Exception e) {}
         }
     }
 
@@ -70,15 +76,31 @@ public class BopomofoEngine {
 
     public List<String> getCandidates(String bopomofoQuery) {
         List<String> list = new ArrayList<>();
-        if (db == null || !db.isOpen() || bopomofoQuery == null || bopomofoQuery.isEmpty()) return list;
+        if (dbZh == null || !dbZh.isOpen() || bopomofoQuery == null || bopomofoQuery.isEmpty()) return list;
 
         String code = convertBpmfToCode(bopomofoQuery);
+
+        // 1. 全字詞連續比對
+        queryPhonetic(code, code + "%", list);
+
+        // 2. 針對連打進行單字首字切分候選
+        if (list.isEmpty() || list.size() < 5) {
+            for (int len = bopomofoQuery.length(); len >= 1; len--) {
+                String subQuery = bopomofoQuery.substring(0, len);
+                String subCode = convertBpmfToCode(subQuery);
+                queryPhonetic(subCode, subCode + "%", list);
+                if (!list.isEmpty()) break;
+            }
+        }
+        return list;
+    }
+
+    private void queryPhonetic(String exactCode, String prefixCode, List<String> list) {
         Cursor cursor = null;
         try {
-            // 1. 完全比對與長詞前綴比對
-            cursor = db.rawQuery(
+            cursor = dbZh.rawQuery(
                 "SELECT word, related FROM phonetic WHERE word IS NOT NULL AND (code = ? OR code LIKE ?) ORDER BY (code = ?) DESC, length(word) DESC, score DESC LIMIT 50",
-                new String[]{ code, code + "%", code }
+                new String[]{ exactCode, prefixCode, exactCode }
             );
             while (cursor.moveToNext()) {
                 String word = cursor.getString(0);
@@ -96,26 +118,40 @@ public class BopomofoEngine {
                 }
             }
         } catch (Exception e) {
-            e.printStackTrace();
         } finally {
             if (cursor != null) cursor.close();
         }
+    }
 
-        // 2. 若為多字連打但無直出詞組時，遞迴拆分首字組合
-        if (list.isEmpty() && bopomofoQuery.length() > 1) {
-            for (int len = bopomofoQuery.length() - 1; len >= 1; len--) {
-                String subQuery = bopomofoQuery.substring(0, len);
-                String subCode = convertBpmfToCode(subQuery);
-                try (Cursor subCur = db.rawQuery("SELECT word FROM phonetic WHERE code = ? ORDER BY score DESC LIMIT 10", new String[]{subCode})) {
-                    while (subCur.moveToNext()) {
-                        String w = subCur.getString(0);
-                        if (!list.contains(w)) list.add(w);
-                    }
-                }
-                if (!list.isEmpty()) break;
+    public List<String> getEnglishCandidates(String prefix) {
+        List<String> list = new ArrayList<>();
+        if (dbEn == null || !dbEn.isOpen() || prefix == null || prefix.isEmpty()) return list;
+
+        Cursor cursor = null;
+        try {
+            cursor = dbEn.rawQuery(
+                "SELECT word FROM dictionary WHERE word LIKE ? ORDER BY length(word) ASC, frequency DESC LIMIT 30",
+                new String[]{ prefix.toLowerCase() + "%" }
+            );
+            while (cursor.moveToNext()) {
+                String w = cursor.getString(0);
+                if (!list.contains(w)) list.add(w);
             }
+        } catch (Exception e) {
+            // fallback table
+            try {
+                cursor = dbEn.rawQuery(
+                    "SELECT word FROM records WHERE code LIKE ? LIMIT 30",
+                    new String[]{ prefix.toLowerCase() + "%" }
+                );
+                while (cursor.moveToNext()) {
+                    String w = cursor.getString(0);
+                    if (!list.contains(w)) list.add(w);
+                }
+            } catch (Exception ex) {}
+        } finally {
+            if (cursor != null) cursor.close();
         }
-
         return list;
     }
 }

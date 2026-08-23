@@ -7,4 +7,6 @@
     <color name="ios_text_color">#FFFFFF</color>
     <color name="ios_subtext_color">#8E8E93</color>
     <color name="ios_candidate_divider">#1F1F21</color>
+    <color name="ios_composing_bg">#111112</color>
+    <color name="ios_composing_text">#FF9500</color>
 </resources>

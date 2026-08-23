@@ -2,9 +2,12 @@ package com.custom.iosime;
 
 import android.content.Intent;
 import android.inputmethodservice.InputMethodService;
+import android.os.Handler;
+import android.os.Looper;
 import android.speech.RecognizerIntent;
 import android.view.Gravity;
 import android.view.LayoutInflater;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.InputConnection;
@@ -22,23 +25,37 @@ import java.util.List;
 public class IosIMEInputMethodService extends InputMethodService {
 
     private enum Mode {
-        BOPOMOFO, ENGLISH, SYMBOLS, EMOJI
+        BOPOMOFO, ENGLISH, SYMBOLS_1, SYMBOLS_2, EMOJI
     }
 
     private Mode currentMode = Mode.BOPOMOFO;
     private boolean isPageB = false;
     private boolean isCandidateExpanded = false;
+    private boolean isShift = false;
 
     private LinearLayout keyboardRowsContainer;
     private RecyclerView rvCandidates;
     private RecyclerView rvCandidatesExpanded;
     private TextView tvExpandCandidates;
+    private TextView tvComposingIndicator;
     private CandidateAdapter candidateAdapter;
     private CandidateAdapter expandedCandidateAdapter;
     private BopomofoEngine engine;
 
     private final StringBuilder composingCode = new StringBuilder();
     private final List<String> candidatesList = new ArrayList<>();
+
+    // 長按加速刪除控制
+    private final Handler deleteHandler = new Handler(Looper.getMainLooper());
+    private int deleteInterval = 100;
+    private final Runnable deleteRunnable = new Runnable() {
+        @Override
+        public void run() {
+            handleBackspace();
+            deleteInterval = Math.max(30, deleteInterval - 5);
+            deleteHandler.postDelayed(this, deleteInterval);
+        }
+    };
 
     // 注音 A 頁
     private final String[] ROW_A1 = {"ㄅ", "ㄆ", "ㄇ", "ㄈ", "ㄉ", "ㄊ", "ㄋ", "ㄌ"};
@@ -55,10 +72,15 @@ public class IosIMEInputMethodService extends InputMethodService {
     private final String[] ROW_EN2 = {"a", "s", "d", "f", "g", "h", "j", "k", "l"};
     private final String[] ROW_EN3 = {"SHIFT", "z", "x", "c", "v", "b", "n", "m", "BACKSPACE"};
 
-    // 123 數字/符號
+    // 123 符號第一頁
     private final String[] ROW_NUM1 = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "0"};
     private final String[] ROW_NUM2 = {"-", "/", "：", "；", "（", "）", "$", "&", "@", "”"};
     private final String[] ROW_NUM3 = {"#+=", "。", "，", "、", "？", "！", "‘", "BACKSPACE"};
+
+    // #+= 符號第二頁
+    private final String[] ROW_SYM1 = {"［", "］", "｛", "｝", "＃", "％", "＾", "＊", "＋", "＝"};
+    private final String[] ROW_SYM2 = {"＿", "＼", "｜", "〜", "《", "》", "￥", "•", "「", "」"};
+    private final String[] ROW_SYM3 = {"123", "…", "、", "・", "？", "！", "”", "BACKSPACE"};
 
     // Emoji 列表
     private final String[] EMOJIS = {
@@ -66,7 +88,8 @@ public class IosIMEInputMethodService extends InputMethodService {
         "🙂", "🙃", "😉", "😌", "😍", "🥰", "😘", "😗", "😙", "😚",
         "😋", "😛", "😝", "😜", "🤪", "🤨", "🧐", "🤓", "😎", "🤩",
         "🥳", "😏", "😒", "😞", "😔", "😟", "😕", "🙁", "😣", "😖",
-        "👍", "👎", "👏", "🙌", "👐", "🤲", "🤝", "🙏", "❤️", "🔥"
+        "👍", "👎", "👏", "🙌", "👐", "🤲", "🤝", "🙏", "❤️", "🔥",
+        "✨", "🎉", "💯", "🎈", "🎂", "🎁", "📱", "💻", "💡", "💰"
     };
 
     @Override
@@ -76,6 +99,7 @@ public class IosIMEInputMethodService extends InputMethodService {
         rvCandidates = root.findViewById(R.id.rv_candidates);
         rvCandidatesExpanded = root.findViewById(R.id.rv_candidates_expanded);
         tvExpandCandidates = root.findViewById(R.id.tv_expand_candidates);
+        tvComposingIndicator = root.findViewById(R.id.tv_composing_indicator);
 
         rvCandidates.setLayoutManager(new LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false));
         candidateAdapter = new CandidateAdapter(candidatesList, this::onCandidateSelected);
@@ -103,6 +127,7 @@ public class IosIMEInputMethodService extends InputMethodService {
     }
 
     private void switchKeyboardMode() {
+        clearComposing();
         if (currentMode == Mode.BOPOMOFO) {
             currentMode = Mode.ENGLISH;
         } else {
@@ -120,9 +145,7 @@ public class IosIMEInputMethodService extends InputMethodService {
             intent.putExtra(RecognizerIntent.EXTRA_PROMPT, "請說話...");
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             startActivity(intent);
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
+        } catch (Exception e) {}
     }
 
     private void renderKeyboard() {
@@ -131,27 +154,33 @@ public class IosIMEInputMethodService extends InputMethodService {
         switch (currentMode) {
             case BOPOMOFO:
                 if (!isPageB) {
-                    addRow(ROW_A1, 48, false);
-                    addRow(ROW_A2, 48, false);
-                    addRow(ROW_A3, 48, false);
+                    addRow(ROW_A1, 46, false);
+                    addRow(ROW_A2, 46, false);
+                    addRow(ROW_A3, 46, false);
                 } else {
-                    addRow(ROW_B1, 48, false);
-                    addRow(ROW_B2, 48, false);
-                    addRow(ROW_B3, 48, true);
+                    addRow(ROW_B1, 46, false);
+                    addRow(ROW_B2, 46, false);
+                    addRow(ROW_B3, 46, true);
                 }
-                addBottomRow(48, "123", true);
+                addBottomRow(46, "123", true);
                 break;
             case ENGLISH:
-                addRow(ROW_EN1, 48, false);
-                addRow(ROW_EN2, 48, false);
-                addRow(ROW_EN3, 48, false);
-                addBottomRow(48, "123", false);
+                addRow(ROW_EN1, 46, false);
+                addRow(ROW_EN2, 46, false);
+                addRow(ROW_EN3, 46, false);
+                addBottomRow(46, "123", false);
                 break;
-            case SYMBOLS:
-                addRow(ROW_NUM1, 48, false);
-                addRow(ROW_NUM2, 48, false);
-                addRow(ROW_NUM3, 48, false);
-                addBottomRow(48, "ㄅㄆㄇ", false);
+            case SYMBOLS_1:
+                addRow(ROW_NUM1, 46, false);
+                addRow(ROW_NUM2, 46, false);
+                addRow(ROW_NUM3, 46, false);
+                addBottomRow(46, "ㄅㄆㄇ", false);
+                break;
+            case SYMBOLS_2:
+                addRow(ROW_SYM1, 46, false);
+                addRow(ROW_SYM2, 46, false);
+                addRow(ROW_SYM3, 46, false);
+                addBottomRow(46, "ㄅㄆㄇ", false);
                 break;
             case EMOJI:
                 renderEmojiView();
@@ -161,7 +190,7 @@ public class IosIMEInputMethodService extends InputMethodService {
 
     private void renderEmojiView() {
         LinearLayout row = new LinearLayout(this);
-        row.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpToPx(160)));
+        row.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpToPx(140)));
         RecyclerView rvEmoji = new RecyclerView(this);
         rvEmoji.setLayoutParams(new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         rvEmoji.setLayoutManager(new GridLayoutManager(this, 7));
@@ -171,7 +200,7 @@ public class IosIMEInputMethodService extends InputMethodService {
         }));
         row.addView(rvEmoji);
         keyboardRowsContainer.addView(row);
-        addBottomRow(48, "ㄅㄆㄇ", false);
+        addBottomRow(46, "ㄅㄆㄇ", false);
     }
 
     private void addRow(String[] keys, int heightDp, boolean isRowB3) {
@@ -181,24 +210,21 @@ public class IosIMEInputMethodService extends InputMethodService {
         ));
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER);
-        row.setPadding(0, dpToPx(3), 0, dpToPx(3));
+        row.setPadding(0, dpToPx(2), 0, dpToPx(2));
 
         for (String key : keys) {
             Button btn = new Button(this);
-            float weight = 1.0f;
-            if (isRowB3 && ("PAGE_TOGGLE".equals(key) || "BACKSPACE".equals(key))) {
-                weight = 1.3f;
-            }
+            float weight = (isRowB3 && ("PAGE_TOGGLE".equals(key) || "BACKSPACE".equals(key))) ? 1.3f : 1.0f;
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, weight);
             lp.setMargins(dpToPx(2), 0, dpToPx(2), 0);
             btn.setLayoutParams(lp);
-            btn.setTextSize(20);
+            btn.setTextSize(19);
             btn.setTextColor(getColor(R.color.ios_text_color));
             btn.setPadding(0, 0, 0, 0);
 
             if ("PAGE_TOGGLE".equals(key)) {
                 btn.setText(isPageB ? "⬆" : "⇧");
-                btn.setTextSize(18);
+                btn.setTextSize(17);
                 btn.setBackgroundResource(R.drawable.key_bg_special);
                 btn.setOnClickListener(v -> {
                     isPageB = !isPageB;
@@ -206,21 +232,38 @@ public class IosIMEInputMethodService extends InputMethodService {
                 });
             } else if ("BACKSPACE".equals(key)) {
                 btn.setText("⌫");
-                btn.setTextSize(18);
+                btn.setTextSize(17);
                 btn.setBackgroundResource(R.drawable.key_bg_special);
-                btn.setOnClickListener(v -> handleBackspace());
+                setupBackspaceContinuousDelete(btn);
             } else if ("SHIFT".equals(key)) {
-                btn.setText("⇧");
-                btn.setTextSize(18);
+                btn.setText(isShift ? "⬆" : "⇧");
+                btn.setTextSize(17);
                 btn.setBackgroundResource(R.drawable.key_bg_special);
+                btn.setOnClickListener(v -> {
+                    isShift = !isShift;
+                    renderKeyboard();
+                });
             } else if ("#+=".equals(key)) {
                 btn.setText("#+=");
-                btn.setTextSize(16);
+                btn.setTextSize(15);
                 btn.setBackgroundResource(R.drawable.key_bg_special);
+                btn.setOnClickListener(v -> {
+                    currentMode = Mode.SYMBOLS_2;
+                    renderKeyboard();
+                });
+            } else if ("123".equals(key) && currentMode == Mode.SYMBOLS_2) {
+                btn.setText("123");
+                btn.setTextSize(15);
+                btn.setBackgroundResource(R.drawable.key_bg_special);
+                btn.setOnClickListener(v -> {
+                    currentMode = Mode.SYMBOLS_1;
+                    renderKeyboard();
+                });
             } else {
-                btn.setText(key);
+                String displayKey = (currentMode == Mode.ENGLISH && isShift) ? key.toUpperCase() : key;
+                btn.setText(displayKey);
                 btn.setBackgroundResource(R.drawable.key_bg_normal);
-                btn.setOnClickListener(v -> handleSymbol(key));
+                btn.setOnClickListener(v -> handleSymbol(displayKey));
             }
             row.addView(btn);
         }
@@ -234,12 +277,12 @@ public class IosIMEInputMethodService extends InputMethodService {
         ));
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER);
-        row.setPadding(0, dpToPx(3), 0, dpToPx(3));
+        row.setPadding(0, dpToPx(2), 0, dpToPx(2));
 
         Button btn123 = createBottomKey(modeSwitchText, 1.3f, true);
         btn123.setOnClickListener(v -> {
             if ("123".equals(modeSwitchText)) {
-                currentMode = Mode.SYMBOLS;
+                currentMode = Mode.SYMBOLS_1;
             } else {
                 currentMode = Mode.BOPOMOFO;
             }
@@ -259,7 +302,7 @@ public class IosIMEInputMethodService extends InputMethodService {
         Button btnEnter = createBottomKey("⏎", 1.4f, true);
         btnEnter.setOnClickListener(v -> {
             if (composingCode.length() > 0) {
-                commitComposingText(composingCode.toString());
+                commitTextDirectly(composingCode.toString());
             } else {
                 InputConnection ic = getCurrentInputConnection();
                 if (ic != null) ic.sendKeyEvent(new android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_ENTER));
@@ -274,31 +317,48 @@ public class IosIMEInputMethodService extends InputMethodService {
         keyboardRowsContainer.addView(row);
     }
 
+    private void setupBackspaceContinuousDelete(Button btn) {
+        btn.setOnTouchListener((v, event) -> {
+            switch (event.getAction()) {
+                case MotionEvent.ACTION_DOWN:
+                    deleteInterval = 120;
+                    handleBackspace();
+                    deleteHandler.postDelayed(deleteRunnable, 350);
+                    return true;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    deleteHandler.removeCallbacks(deleteRunnable);
+                    return true;
+            }
+            return false;
+        });
+    }
+
     private Button createBottomKey(String text, float weight, boolean special) {
         Button btn = new Button(this);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, weight);
         lp.setMargins(dpToPx(2), 0, dpToPx(2), 0);
         btn.setLayoutParams(lp);
         btn.setText(text);
-        btn.setTextSize(16);
+        btn.setTextSize(15);
         btn.setTextColor(getColor(R.color.ios_text_color));
         btn.setBackgroundResource(special ? R.drawable.key_bg_special : R.drawable.key_bg_normal);
         return btn;
     }
 
     private void handleSymbol(String symbol) {
-        if (currentMode != Mode.BOPOMOFO) {
-            InputConnection ic = getCurrentInputConnection();
-            if (ic != null) ic.commitText(symbol, 1);
+        if (currentMode == Mode.ENGLISH) {
+            composingCode.append(symbol);
+            updateComposingIndicator();
+            updateEnglishCandidates();
+            return;
+        } else if (currentMode != Mode.BOPOMOFO) {
+            commitTextDirectly(symbol);
             return;
         }
 
         composingCode.append(symbol);
-
-        InputConnection ic = getCurrentInputConnection();
-        if (ic != null) {
-            ic.setComposingText(composingCode.toString(), 1);
-        }
+        updateComposingIndicator();
 
         boolean isTone = symbol.matches("[ˊˇˋ˙]");
 
@@ -314,11 +374,10 @@ public class IosIMEInputMethodService extends InputMethodService {
 
     private void handleSpace() {
         if (composingCode.length() > 0) {
-            updateCandidates();
             if (!candidatesList.isEmpty()) {
                 onCandidateSelected(candidatesList.get(0));
             } else {
-                commitComposingText(composingCode.toString());
+                commitTextDirectly(composingCode.toString());
             }
         } else {
             InputConnection ic = getCurrentInputConnection();
@@ -329,22 +388,28 @@ public class IosIMEInputMethodService extends InputMethodService {
     private void handleBackspace() {
         if (composingCode.length() > 0) {
             composingCode.deleteCharAt(composingCode.length() - 1);
-            InputConnection ic = getCurrentInputConnection();
-            if (ic != null) {
-                if (composingCode.length() > 0) {
-                    ic.setComposingText(composingCode.toString(), 1);
-                } else {
-                    ic.finishComposingText();
-                }
-            }
+            updateComposingIndicator();
             if (composingCode.length() == 0) {
                 isPageB = false;
                 renderKeyboard();
             }
-            updateCandidates();
+            if (currentMode == Mode.ENGLISH) {
+                updateEnglishCandidates();
+            } else {
+                updateCandidates();
+            }
         } else {
             InputConnection ic = getCurrentInputConnection();
             if (ic != null) ic.deleteSurroundingText(1, 0);
+        }
+    }
+
+    private void updateComposingIndicator() {
+        if (composingCode.length() > 0) {
+            tvComposingIndicator.setVisibility(View.VISIBLE);
+            tvComposingIndicator.setText(composingCode.toString());
+        } else {
+            tvComposingIndicator.setVisibility(View.GONE);
         }
     }
 
@@ -357,14 +422,28 @@ public class IosIMEInputMethodService extends InputMethodService {
         expandedCandidateAdapter.notifyDataSetChanged();
     }
 
-    private void commitComposingText(String text) {
+    private void updateEnglishCandidates() {
+        candidatesList.clear();
+        if (composingCode.length() > 0) {
+            candidatesList.add(composingCode.toString());
+            candidatesList.addAll(engine.getEnglishCandidates(composingCode.toString()));
+        }
+        candidateAdapter.notifyDataSetChanged();
+        expandedCandidateAdapter.notifyDataSetChanged();
+    }
+
+    private void commitTextDirectly(String text) {
         InputConnection ic = getCurrentInputConnection();
         if (ic != null) {
-            ic.finishComposingText();
             ic.commitText(text, 1);
         }
+        clearComposing();
+    }
+
+    private void clearComposing() {
         composingCode.setLength(0);
         candidatesList.clear();
+        updateComposingIndicator();
         candidateAdapter.notifyDataSetChanged();
         expandedCandidateAdapter.notifyDataSetChanged();
 
@@ -377,7 +456,11 @@ public class IosIMEInputMethodService extends InputMethodService {
     }
 
     private void onCandidateSelected(String text) {
-        commitComposingText(text);
+        InputConnection ic = getCurrentInputConnection();
+        if (ic != null) {
+            ic.commitText(text, 1);
+        }
+        clearComposing();
     }
 
     private int dpToPx(int dp) {

@@ -5,12 +5,24 @@
     android:layout_height="wrap_content"
     android:background="@color/ios_bg"
     android:orientation="vertical"
-    android:paddingBottom="4dp">
+    android:paddingBottom="2dp">
+
+    <!-- 即時注音字根提示列 (當正在拼音時顯示) -->
+    <TextView
+        android:id="@+id/tv_composing_indicator"
+        android:layout_width="match_parent"
+        android:layout_height="24dp"
+        android:background="@color/ios_composing_bg"
+        android:gravity="center_vertical"
+        android:paddingLeft="12dp"
+        android:textColor="@color/ios_composing_text"
+        android:textSize="15sp"
+        android:visibility="gone" />
 
     <!-- 候選字詞列 -->
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="44dp"
+        android:layout_height="40dp"
         android:background="@color/ios_candidate_divider"
         android:gravity="center_vertical"
         android:orientation="horizontal">
@@ -24,19 +36,19 @@
 
         <TextView
             android:id="@+id/tv_expand_candidates"
-            android:layout_width="44dp"
+            android:layout_width="40dp"
             android:layout_height="match_parent"
             android:gravity="center"
             android:text="∨"
             android:textColor="@color/ios_subtext_color"
-            android:textSize="18sp" />
+            android:textSize="16sp" />
     </LinearLayout>
 
-    <!-- 展開後的候選字清單 (預設隱藏) -->
+    <!-- 展開後的候選清單 -->
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/rv_candidates_expanded"
         android:layout_width="match_parent"
-        android:layout_height="180dp"
+        android:layout_height="160dp"
         android:background="@color/ios_bg"
         android:visibility="gone" />
 
@@ -47,27 +59,26 @@
         android:layout_height="wrap_content"
         android:orientation="vertical"
         android:paddingLeft="2dp"
-        android:paddingTop="4dp"
+        android:paddingTop="3dp"
         android:paddingRight="2dp" />
 
-    <!-- iOS 第五列 (小地球 + 空白區 + 麥克風) -->
+    <!-- 第五列 (小地球 + 語音) -->
     <LinearLayout
         android:id="@+id/keyboard_bottom_system_row"
         android:layout_width="match_parent"
-        android:layout_height="44dp"
+        android:layout_height="42dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingLeft="16dp"
-        android:paddingRight="16dp"
-        android:paddingTop="2dp">
+        android:paddingLeft="14dp"
+        android:paddingRight="14dp">
 
         <TextView
             android:id="@+id/btn_globe"
-            android:layout_width="44dp"
+            android:layout_width="42dp"
             android:layout_height="match_parent"
             android:gravity="center"
             android:text="🌐"
-            android:textSize="22sp" />
+            android:textSize="21sp" />
 
         <View
             android:layout_width="0dp"
@@ -76,11 +87,11 @@
 
         <TextView
             android:id="@+id/btn_mic"
-            android:layout_width="44dp"
+            android:layout_width="42dp"
             android:layout_height="match_parent"
             android:gravity="center"
             android:text="🎙️"
-            android:textSize="22sp" />
+            android:textSize="21sp" />
     </LinearLayout>
 
 </LinearLayout>
