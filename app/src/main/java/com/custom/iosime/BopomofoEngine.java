@@ -39,11 +39,11 @@ public class BopomofoEngine {
 
     private void initDatabase() {
         File dbFile = context.getDatabasePath(DB_NAME);
-        if (!dbFile.exists() || dbFile.length() < 100000) {
+        if (!dbFile.exists() || dbFile.length() < 1000000) {
             dbFile.getParentFile().mkdirs();
             try (InputStream is = context.getAssets().open(DB_NAME);
                  FileOutputStream fos = new FileOutputStream(dbFile)) {
-                byte[] buffer = new byte[8192];
+                byte[] buffer = new byte[16384];
                 int read;
                 while ((read = is.read(buffer)) != -1) {
                     fos.write(buffer, 0, read);
@@ -76,17 +76,21 @@ public class BopomofoEngine {
         Cursor cursor = null;
         try {
             cursor = db.rawQuery(
-                "SELECT word, related FROM phonetic WHERE code = ? OR code LIKE ? ORDER BY score DESC, length(word) ASC LIMIT 50",
-                new String[]{ code, code + "%" }
+                "SELECT word, related FROM phonetic WHERE word IS NOT NULL AND (code = ? OR code LIKE ?) ORDER BY (code = ?) DESC, score DESC, length(word) ASC LIMIT 50",
+                new String[]{ code, code + "%", code }
             );
             while (cursor.moveToNext()) {
                 String word = cursor.getString(0);
-                if (word != null && !list.contains(word)) list.add(word);
+                if (word != null && !word.isEmpty() && !list.contains(word)) {
+                    list.add(word);
+                }
                 String related = cursor.getString(1);
                 if (related != null && !related.isEmpty()) {
                     String[] relWords = related.split("\\|");
                     for (String r : relWords) {
-                        if (!r.isEmpty() && !list.contains(r) && list.size() < 60) list.add(r);
+                        if (!r.isEmpty() && !list.contains(r) && list.size() < 60) {
+                            list.add(r);
+                        }
                     }
                 }
             }
