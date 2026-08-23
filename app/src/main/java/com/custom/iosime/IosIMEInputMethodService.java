@@ -37,13 +37,12 @@ public class IosIMEInputMethodService extends InputMethodService {
     private RecyclerView rvCandidates;
     private RecyclerView rvCandidatesExpanded;
     private TextView tvExpandCandidates;
-    private TextView tvComposingIndicator;
     private CandidateAdapter candidateAdapter;
     private CandidateAdapter expandedCandidateAdapter;
     private BopomofoEngine engine;
 
     private final StringBuilder composingCode = new StringBuilder();
-    private final List<String> candidatesList = new ArrayList<>();
+    private final List<BopomofoEngine.CandidateItem> candidatesList = new ArrayList<>();
 
     // 長按加速刪除控制
     private final Handler deleteHandler = new Handler(Looper.getMainLooper());
@@ -52,7 +51,7 @@ public class IosIMEInputMethodService extends InputMethodService {
         @Override
         public void run() {
             handleBackspace();
-            deleteInterval = Math.max(30, deleteInterval - 5);
+            deleteInterval = Math.max(30, deleteInterval - 8);
             deleteHandler.postDelayed(this, deleteInterval);
         }
     };
@@ -72,24 +71,34 @@ public class IosIMEInputMethodService extends InputMethodService {
     private final String[] ROW_EN2 = {"a", "s", "d", "f", "g", "h", "j", "k", "l"};
     private final String[] ROW_EN3 = {"SHIFT", "z", "x", "c", "v", "b", "n", "m", "BACKSPACE"};
 
-    // 123 符號第一頁
+    // 123 符號第一頁 (注音模式為全形，英文模式為半形)
     private final String[] ROW_NUM1 = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "0"};
-    private final String[] ROW_NUM2 = {"-", "/", "：", "；", "（", "）", "$", "&", "@", "”"};
-    private final String[] ROW_NUM3 = {"#+=", "。", "，", "、", "？", "！", "‘", "BACKSPACE"};
+    private final String[] ROW_NUM2_ZH = {"-", "/", "：", "；", "（", "）", "$", "&", "@", "”"};
+    private final String[] ROW_NUM3_ZH = {"#+=", "。", "，", "、", "？", "！", "‘", "BACKSPACE"};
+
+    private final String[] ROW_NUM2_EN = {"-", "/", ":", ";", "(", ")", "$", "&", "@", "\""};
+    private final String[] ROW_NUM3_EN = {"#+=", ".", ",", "?", "!", "'", "BACKSPACE"};
 
     // #+= 符號第二頁
-    private final String[] ROW_SYM1 = {"［", "］", "｛", "｝", "＃", "％", "＾", "＊", "＋", "＝"};
-    private final String[] ROW_SYM2 = {"＿", "＼", "｜", "〜", "《", "》", "￥", "•", "「", "」"};
-    private final String[] ROW_SYM3 = {"123", "…", "、", "・", "？", "！", "”", "BACKSPACE"};
+    private final String[] ROW_SYM1 = {"[", "]", "{", "}", "#", "%", "^", "*", "+", "="};
+    private final String[] ROW_SYM2 = {"_", "\\", "|", "~", "<", ">", "$", "•", "`", "§"};
+    private final String[] ROW_SYM3 = {"123", "...", ",", "?", "!", "'", "BACKSPACE"};
 
-    // Emoji 列表
+    // 大量 Emoji 列表 (120+ 常用表情與符號)
     private final String[] EMOJIS = {
         "😀", "😃", "😄", "😁", "😆", "😅", "😂", "🤣", "😊", "😇",
         "🙂", "🙃", "😉", "😌", "😍", "🥰", "😘", "😗", "😙", "😚",
         "😋", "😛", "😝", "😜", "🤪", "🤨", "🧐", "🤓", "😎", "🤩",
         "🥳", "😏", "😒", "😞", "😔", "😟", "😕", "🙁", "😣", "😖",
-        "👍", "👎", "👏", "🙌", "👐", "🤲", "🤝", "🙏", "❤️", "🔥",
-        "✨", "🎉", "💯", "🎈", "🎂", "🎁", "📱", "💻", "💡", "💰"
+        "😫", "😩", "🥺", "😢", "😭", "😤", "😠", "😡", "🤬", "🤯",
+        "😳", "🥵", "🥶", "😱", "😨", "😰", "😥", "😓", "🤗", "🤔",
+        "🤭", "🤫", "🤥", "😶", "😐", "😑", "😬", "🙄", "😯", "😦",
+        "👍", "👎", "👊", "✊", "🤛", "🤜", "🤞", "✌️", "🤟", "🤘",
+        "👌", "🤏", "👈", "👉", "👆", "👇", "☝️", "✋", "🤚", "🖐",
+        "🖖", "👋", "🤙", "💪", "🙏", "👏", "🙌", "👐", "🤲", "🤝",
+        "❤️", "🧡", "💛", "💚", "💙", "💜", "🖤", "🤍", "🤎", "💔",
+        "❣️", "💕", "💞", "💓", "💗", "💖", "💘", "💝", "🔥", "✨",
+        "🎉", "🎊", "💯", "🎈", "🎂", "🎁", "📱", "💻", "💡", "💰"
     };
 
     @Override
@@ -99,7 +108,6 @@ public class IosIMEInputMethodService extends InputMethodService {
         rvCandidates = root.findViewById(R.id.rv_candidates);
         rvCandidatesExpanded = root.findViewById(R.id.rv_candidates_expanded);
         tvExpandCandidates = root.findViewById(R.id.tv_expand_candidates);
-        tvComposingIndicator = root.findViewById(R.id.tv_composing_indicator);
 
         rvCandidates.setLayoutManager(new LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false));
         candidateAdapter = new CandidateAdapter(candidatesList, this::onCandidateSelected);
@@ -172,8 +180,8 @@ public class IosIMEInputMethodService extends InputMethodService {
                 break;
             case SYMBOLS_1:
                 addRow(ROW_NUM1, 46, false);
-                addRow(ROW_NUM2, 46, false);
-                addRow(ROW_NUM3, 46, false);
+                addRow(isPageB ? ROW_NUM2_EN : ROW_NUM2_ZH, 46, false);
+                addRow(isPageB ? ROW_NUM3_EN : ROW_NUM3_ZH, 46, false);
                 addBottomRow(46, "ㄅㄆㄇ", false);
                 break;
             case SYMBOLS_2:
@@ -193,10 +201,16 @@ public class IosIMEInputMethodService extends InputMethodService {
         row.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpToPx(140)));
         RecyclerView rvEmoji = new RecyclerView(this);
         rvEmoji.setLayoutParams(new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        rvEmoji.setLayoutManager(new GridLayoutManager(this, 7));
-        rvEmoji.setAdapter(new CandidateAdapter(Arrays.asList(EMOJIS), emoji -> {
+        rvEmoji.setLayoutManager(new GridLayoutManager(this, 8));
+
+        List<BopomofoEngine.CandidateItem> emojiItems = new ArrayList<>();
+        for (String e : EMOJIS) {
+            emojiItems.add(new BopomofoEngine.CandidateItem(e, 0));
+        }
+
+        rvEmoji.setAdapter(new CandidateAdapter(emojiItems, item -> {
             InputConnection ic = getCurrentInputConnection();
-            if (ic != null) ic.commitText(emoji, 1);
+            if (ic != null) ic.commitText(item.text, 1);
         }));
         row.addView(rvEmoji);
         keyboardRowsContainer.addView(row);
@@ -295,7 +309,7 @@ public class IosIMEInputMethodService extends InputMethodService {
             renderKeyboard();
         });
 
-        String spaceText = isZh ? (composingCode.length() > 0 ? "注" : "空白") : "space";
+        String spaceText = (currentMode == Mode.BOPOMOFO) ? (composingCode.length() > 0 ? "注" : "空白") : "space";
         Button btnSpace = createBottomKey(spaceText, 4.3f, false);
         btnSpace.setOnClickListener(v -> handleSpace());
 
@@ -321,7 +335,7 @@ public class IosIMEInputMethodService extends InputMethodService {
         btn.setOnTouchListener((v, event) -> {
             switch (event.getAction()) {
                 case MotionEvent.ACTION_DOWN:
-                    deleteInterval = 120;
+                    deleteInterval = 100;
                     handleBackspace();
                     deleteHandler.postDelayed(deleteRunnable, 350);
                     return true;
@@ -349,7 +363,6 @@ public class IosIMEInputMethodService extends InputMethodService {
     private void handleSymbol(String symbol) {
         if (currentMode == Mode.ENGLISH) {
             composingCode.append(symbol);
-            updateComposingIndicator();
             updateEnglishCandidates();
             return;
         } else if (currentMode != Mode.BOPOMOFO) {
@@ -358,10 +371,8 @@ public class IosIMEInputMethodService extends InputMethodService {
         }
 
         composingCode.append(symbol);
-        updateComposingIndicator();
 
         boolean isTone = symbol.matches("[ˊˇˋ˙]");
-
         if (!isPageB && !isTone) {
             isPageB = true;
             renderKeyboard();
@@ -388,7 +399,6 @@ public class IosIMEInputMethodService extends InputMethodService {
     private void handleBackspace() {
         if (composingCode.length() > 0) {
             composingCode.deleteCharAt(composingCode.length() - 1);
-            updateComposingIndicator();
             if (composingCode.length() == 0) {
                 isPageB = false;
                 renderKeyboard();
@@ -404,15 +414,6 @@ public class IosIMEInputMethodService extends InputMethodService {
         }
     }
 
-    private void updateComposingIndicator() {
-        if (composingCode.length() > 0) {
-            tvComposingIndicator.setVisibility(View.VISIBLE);
-            tvComposingIndicator.setText(composingCode.toString());
-        } else {
-            tvComposingIndicator.setVisibility(View.GONE);
-        }
-    }
-
     private void updateCandidates() {
         candidatesList.clear();
         if (composingCode.length() > 0) {
@@ -425,7 +426,7 @@ public class IosIMEInputMethodService extends InputMethodService {
     private void updateEnglishCandidates() {
         candidatesList.clear();
         if (composingCode.length() > 0) {
-            candidatesList.add(composingCode.toString());
+            candidatesList.add(new BopomofoEngine.CandidateItem(composingCode.toString(), composingCode.length()));
             candidatesList.addAll(engine.getEnglishCandidates(composingCode.toString()));
         }
         candidateAdapter.notifyDataSetChanged();
@@ -437,13 +438,14 @@ public class IosIMEInputMethodService extends InputMethodService {
         if (ic != null) {
             ic.commitText(text, 1);
         }
-        clearComposing();
+        clearComposing(false);
     }
 
-    private void clearComposing() {
+    private void clearComposing(boolean isSelection) {
         composingCode.setLength(0);
-        candidatesList.clear();
-        updateComposingIndicator();
+        if (!isSelection) {
+            candidatesList.clear();
+        }
         candidateAdapter.notifyDataSetChanged();
         expandedCandidateAdapter.notifyDataSetChanged();
 
@@ -455,12 +457,32 @@ public class IosIMEInputMethodService extends InputMethodService {
         }
     }
 
-    private void onCandidateSelected(String text) {
+    private void onCandidateSelected(BopomofoEngine.CandidateItem item) {
         InputConnection ic = getCurrentInputConnection();
         if (ic != null) {
-            ic.commitText(text, 1);
+            ic.commitText(item.text, 1);
         }
-        clearComposing();
+
+        if (item.consumedLength > 0 && item.consumedLength < composingCode.length()) {
+            // 連打：扣除已選取的注音字根，保留剩餘的注音繼續打
+            composingCode.delete(0, item.consumedLength);
+            updateCandidates();
+            isPageB = false;
+            renderKeyboard();
+        } else {
+            // 完整選字：載入關聯聯想詞庫供接續選擇
+            composingCode.setLength(0);
+            candidatesList.clear();
+            if (currentMode == Mode.BOPOMOFO) {
+                candidatesList.addAll(engine.getAssociationWords(item.text));
+            }
+            candidateAdapter.notifyDataSetChanged();
+            expandedCandidateAdapter.notifyDataSetChanged();
+            if (isPageB) {
+                isPageB = false;
+                renderKeyboard();
+            }
+        }
     }
 
     private int dpToPx(int dp) {
@@ -468,14 +490,14 @@ public class IosIMEInputMethodService extends InputMethodService {
     }
 
     private static class CandidateAdapter extends RecyclerView.Adapter<CandidateAdapter.ViewHolder> {
-        private final List<String> list;
+        private final List<BopomofoEngine.CandidateItem> list;
         private final OnItemClick listener;
 
         interface OnItemClick {
-            void onClick(String text);
+            void onClick(BopomofoEngine.CandidateItem item);
         }
 
-        CandidateAdapter(List<String> list, OnItemClick listener) {
+        CandidateAdapter(List<BopomofoEngine.CandidateItem> list, OnItemClick listener) {
             this.list = list;
             this.listener = listener;
         }
@@ -489,9 +511,9 @@ public class IosIMEInputMethodService extends InputMethodService {
 
         @Override
         public void onBindViewHolder(@NonNull ViewHolder holder, int position) {
-            String text = list.get(position);
-            holder.tv.setText(text);
-            holder.itemView.setOnClickListener(v -> listener.onClick(text));
+            BopomofoEngine.CandidateItem item = list.get(position);
+            holder.tv.setText(item.text);
+            holder.itemView.setOnClickListener(v -> listener.onClick(item));
         }
 
         @Override

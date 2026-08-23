@@ -7,22 +7,10 @@
     android:orientation="vertical"
     android:paddingBottom="2dp">
 
-    <!-- 即時注音字根提示列 (當正在拼音時顯示) -->
-    <TextView
-        android:id="@+id/tv_composing_indicator"
-        android:layout_width="match_parent"
-        android:layout_height="24dp"
-        android:background="@color/ios_composing_bg"
-        android:gravity="center_vertical"
-        android:paddingLeft="12dp"
-        android:textColor="@color/ios_composing_text"
-        android:textSize="15sp"
-        android:visibility="gone" />
-
     <!-- 候選字詞列 -->
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="40dp"
+        android:layout_height="38dp"
         android:background="@color/ios_candidate_divider"
         android:gravity="center_vertical"
         android:orientation="horizontal">
@@ -36,7 +24,7 @@
 
         <TextView
             android:id="@+id/tv_expand_candidates"
-            android:layout_width="40dp"
+            android:layout_width="38dp"
             android:layout_height="match_parent"
             android:gravity="center"
             android:text="∨"
@@ -44,11 +32,11 @@
             android:textSize="16sp" />
     </LinearLayout>
 
-    <!-- 展開後的候選清單 -->
+    <!-- 展開後的候選清單 (緊湊網格) -->
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/rv_candidates_expanded"
         android:layout_width="match_parent"
-        android:layout_height="160dp"
+        android:layout_height="140dp"
         android:background="@color/ios_bg"
         android:visibility="gone" />
 
@@ -59,14 +47,14 @@
         android:layout_height="wrap_content"
         android:orientation="vertical"
         android:paddingLeft="2dp"
-        android:paddingTop="3dp"
+        android:paddingTop="2dp"
         android:paddingRight="2dp" />
 
     <!-- 第五列 (小地球 + 語音) -->
     <LinearLayout
         android:id="@+id/keyboard_bottom_system_row"
         android:layout_width="match_parent"
-        android:layout_height="42dp"
+        android:layout_height="40dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingLeft="14dp"
@@ -74,11 +62,11 @@
 
         <TextView
             android:id="@+id/btn_globe"
-            android:layout_width="42dp"
+            android:layout_width="40dp"
             android:layout_height="match_parent"
             android:gravity="center"
             android:text="🌐"
-            android:textSize="21sp" />
+            android:textSize="20sp" />
 
         <View
             android:layout_width="0dp"
@@ -87,11 +75,11 @@
 
         <TextView
             android:id="@+id/btn_mic"
-            android:layout_width="42dp"
+            android:layout_width="40dp"
             android:layout_height="match_parent"
             android:gravity="center"
             android:text="🎙️"
-            android:textSize="21sp" />
+            android:textSize="20sp" />
     </LinearLayout>
 
 </LinearLayout>

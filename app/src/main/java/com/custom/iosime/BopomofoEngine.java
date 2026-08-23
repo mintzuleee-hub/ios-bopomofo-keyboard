@@ -74,45 +74,42 @@ public class BopomofoEngine {
         return sb.toString();
     }
 
-    public List<String> getCandidates(String bopomofoQuery) {
-        List<String> list = new ArrayList<>();
+    public List<CandidateItem> getCandidates(String bopomofoQuery) {
+        List<CandidateItem> list = new ArrayList<>();
         if (dbZh == null || !dbZh.isOpen() || bopomofoQuery == null || bopomofoQuery.isEmpty()) return list;
 
         String code = convertBpmfToCode(bopomofoQuery);
 
-        // 1. 全字詞連續比對
-        queryPhonetic(code, code + "%", list);
+        // 1. 全拼音比對
+        queryPhonetic(code, code + "%", bopomofoQuery.length(), list);
 
-        // 2. 針對連打進行單字首字切分候選
-        if (list.isEmpty() || list.size() < 5) {
-            for (int len = bopomofoQuery.length(); len >= 1; len--) {
-                String subQuery = bopomofoQuery.substring(0, len);
-                String subCode = convertBpmfToCode(subQuery);
-                queryPhonetic(subCode, subCode + "%", list);
-                if (!list.isEmpty()) break;
-            }
+        // 2. 針對連打字串進行最長前綴比對
+        for (int len = bopomofoQuery.length(); len >= 1; len--) {
+            String subBpmf = bopomofoQuery.substring(0, len);
+            String subCode = convertBpmfToCode(subBpmf);
+            queryPhonetic(subCode, subCode + "%", len, list);
         }
         return list;
     }
 
-    private void queryPhonetic(String exactCode, String prefixCode, List<String> list) {
+    private void queryPhonetic(String exactCode, String prefixCode, int consumedLen, List<CandidateItem> list) {
         Cursor cursor = null;
         try {
             cursor = dbZh.rawQuery(
-                "SELECT word, related FROM phonetic WHERE word IS NOT NULL AND (code = ? OR code LIKE ?) ORDER BY (code = ?) DESC, length(word) DESC, score DESC LIMIT 50",
+                "SELECT word, related FROM phonetic WHERE word IS NOT NULL AND (code = ? OR code LIKE ?) ORDER BY (code = ?) DESC, length(word) DESC, score DESC LIMIT 40",
                 new String[]{ exactCode, prefixCode, exactCode }
             );
             while (cursor.moveToNext()) {
                 String word = cursor.getString(0);
-                if (word != null && !word.isEmpty() && !list.contains(word)) {
-                    list.add(word);
+                if (word != null && !word.isEmpty() && !containsWord(list, word)) {
+                    list.add(new CandidateItem(word, consumedLen));
                 }
                 String related = cursor.getString(1);
                 if (related != null && !related.isEmpty()) {
                     String[] relWords = related.split("\\|");
                     for (String r : relWords) {
-                        if (!r.isEmpty() && !list.contains(r) && list.size() < 60) {
-                            list.add(r);
+                        if (!r.isEmpty() && !containsWord(list, r) && list.size() < 50) {
+                            list.add(new CandidateItem(r, consumedLen));
                         }
                     }
                 }
@@ -123,35 +120,65 @@ public class BopomofoEngine {
         }
     }
 
-    public List<String> getEnglishCandidates(String prefix) {
-        List<String> list = new ArrayList<>();
-        if (dbEn == null || !dbEn.isOpen() || prefix == null || prefix.isEmpty()) return list;
+    public List<CandidateItem> getAssociationWords(String lastWord) {
+        List<CandidateItem> list = new ArrayList<>();
+        if (dbZh == null || !dbZh.isOpen() || lastWord == null || lastWord.isEmpty()) return list;
 
         Cursor cursor = null;
         try {
-            cursor = dbEn.rawQuery(
-                "SELECT word FROM dictionary WHERE word LIKE ? ORDER BY length(word) ASC, frequency DESC LIMIT 30",
-                new String[]{ prefix.toLowerCase() + "%" }
+            cursor = dbZh.rawQuery(
+                "SELECT related FROM phonetic WHERE word = ? AND related IS NOT NULL LIMIT 1",
+                new String[]{ lastWord }
             );
-            while (cursor.moveToNext()) {
-                String w = cursor.getString(0);
-                if (!list.contains(w)) list.add(w);
-            }
-        } catch (Exception e) {
-            // fallback table
-            try {
-                cursor = dbEn.rawQuery(
-                    "SELECT word FROM records WHERE code LIKE ? LIMIT 30",
-                    new String[]{ prefix.toLowerCase() + "%" }
-                );
-                while (cursor.moveToNext()) {
-                    String w = cursor.getString(0);
-                    if (!list.contains(w)) list.add(w);
+            if (cursor.moveToFirst()) {
+                String related = cursor.getString(0);
+                if (related != null && !related.isEmpty()) {
+                    String[] relWords = related.split("\\|");
+                    for (String r : relWords) {
+                        if (!r.isEmpty() && !containsWord(list, r)) {
+                            list.add(new CandidateItem(r, 0));
+                        }
+                    }
                 }
-            } catch (Exception ex) {}
-        } finally {
+            }
+        } catch (Exception e) {}
+        finally {
             if (cursor != null) cursor.close();
         }
         return list;
+    }
+
+    public List<CandidateItem> getEnglishCandidates(String prefix) {
+        List<CandidateItem> list = new ArrayList<>();
+        if (prefix == null || prefix.isEmpty()) return list;
+
+        if (dbEn != null && dbEn.isOpen()) {
+            try (Cursor cursor = dbEn.rawQuery(
+                "SELECT word FROM dictionary WHERE word LIKE ? ORDER BY length(word) ASC, frequency DESC LIMIT 30",
+                new String[]{ prefix.toLowerCase() + "%" })) {
+                while (cursor.moveToNext()) {
+                    String w = cursor.getString(0);
+                    if (!containsWord(list, w)) list.add(new CandidateItem(w, prefix.length()));
+                }
+            } catch (Exception e) {}
+        }
+        return list;
+    }
+
+    private boolean containsWord(List<CandidateItem> list, String word) {
+        for (CandidateItem item : list) {
+            if (item.text.equals(word)) return true;
+        }
+        return false;
+    }
+
+    public static class CandidateItem {
+        public String text;
+        public int consumedLength;
+
+        public CandidateItem(String text, int consumedLength) {
+            this.text = text;
+            this.consumedLength = consumedLength;
+        }
     }
 }

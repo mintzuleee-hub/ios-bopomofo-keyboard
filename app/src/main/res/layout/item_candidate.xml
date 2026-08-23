@@ -4,8 +4,7 @@
     android:layout_width="wrap_content"
     android:layout_height="match_parent"
     android:gravity="center"
-    android:minWidth="38dp"
     android:paddingLeft="8dp"
     android:paddingRight="8dp"
     android:textColor="@color/ios_text_color"
-    android:textSize="18sp" />
+    android:textSize="17sp" />
