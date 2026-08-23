@@ -441,6 +441,10 @@ public class IosIMEInputMethodService extends InputMethodService {
         clearComposing(false);
     }
 
+    private void clearComposing() {
+        clearComposing(false);
+    }
+
     private void clearComposing(boolean isSelection) {
         composingCode.setLength(0);
         if (!isSelection) {
