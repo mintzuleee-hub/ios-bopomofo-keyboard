@@ -118,14 +118,18 @@ public class IosIMEInputMethodService extends InputMethodService {
         Button btn123 = createBottomKey("123", 1.2f, true);
         Button btnEmoji = createBottomKey("😊", 1.0f, true);
 
-        String spaceText = composingCode.length() > 0 ? composingCode.toString() : "空白";
+        String spaceText = composingCode.length() > 0 ? "注" : "空白";
         Button btnSpace = createBottomKey(spaceText, 4.5f, false);
         btnSpace.setOnClickListener(v -> handleSpace());
 
         Button btnEnter = createBottomKey("⏎", 1.4f, true);
         btnEnter.setOnClickListener(v -> {
-            InputConnection ic = getCurrentInputConnection();
-            if (ic != null) ic.sendKeyEvent(new android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_ENTER));
+            if (composingCode.length() > 0) {
+                commitComposingText(composingCode.toString());
+            } else {
+                InputConnection ic = getCurrentInputConnection();
+                if (ic != null) ic.sendKeyEvent(new android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_ENTER));
+            }
         });
 
         row.addView(btn123);
@@ -150,6 +154,12 @@ public class IosIMEInputMethodService extends InputMethodService {
 
     private void handleSymbol(String symbol) {
         composingCode.append(symbol);
+
+        InputConnection ic = getCurrentInputConnection();
+        if (ic != null) {
+            ic.setComposingText(composingCode.toString(), 1);
+        }
+
         boolean isTone = symbol.matches("[ˊˇˋ˙]");
 
         if (!isPageB && !isTone) {
@@ -167,6 +177,8 @@ public class IosIMEInputMethodService extends InputMethodService {
             updateCandidates();
             if (!candidatesList.isEmpty()) {
                 onCandidateSelected(candidatesList.get(0));
+            } else {
+                commitComposingText(composingCode.toString());
             }
         } else {
             InputConnection ic = getCurrentInputConnection();
@@ -177,6 +189,14 @@ public class IosIMEInputMethodService extends InputMethodService {
     private void handleBackspace() {
         if (composingCode.length() > 0) {
             composingCode.deleteCharAt(composingCode.length() - 1);
+            InputConnection ic = getCurrentInputConnection();
+            if (ic != null) {
+                if (composingCode.length() > 0) {
+                    ic.setComposingText(composingCode.toString(), 1);
+                } else {
+                    ic.finishComposingText();
+                }
+            }
             if (composingCode.length() == 0) {
                 isPageB = false;
                 renderKeyboard();
@@ -196,9 +216,12 @@ public class IosIMEInputMethodService extends InputMethodService {
         candidateAdapter.notifyDataSetChanged();
     }
 
-    private void onCandidateSelected(String text) {
+    private void commitComposingText(String text) {
         InputConnection ic = getCurrentInputConnection();
-        if (ic != null) ic.commitText(text, 1);
+        if (ic != null) {
+            ic.finishComposingText();
+            ic.commitText(text, 1);
+        }
         composingCode.setLength(0);
         candidatesList.clear();
         candidateAdapter.notifyDataSetChanged();
@@ -207,6 +230,10 @@ public class IosIMEInputMethodService extends InputMethodService {
             isPageB = false;
             renderKeyboard();
         }
+    }
+
+    private void onCandidateSelected(String text) {
+        commitComposingText(text);
     }
 
     private int dpToPx(int dp) {

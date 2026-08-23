@@ -39,7 +39,7 @@ public class BopomofoEngine {
 
     private void initDatabase() {
         File dbFile = context.getDatabasePath(DB_NAME);
-        if (!dbFile.exists()) {
+        if (!dbFile.exists() || dbFile.length() < 100000) {
             dbFile.getParentFile().mkdirs();
             try (InputStream is = context.getAssets().open(DB_NAME);
                  FileOutputStream fos = new FileOutputStream(dbFile)) {
@@ -76,7 +76,7 @@ public class BopomofoEngine {
         Cursor cursor = null;
         try {
             cursor = db.rawQuery(
-                "SELECT word, related FROM phonetic WHERE code = ? OR code LIKE ? ORDER BY score DESC, length(word) ASC LIMIT 40",
+                "SELECT word, related FROM phonetic WHERE code = ? OR code LIKE ? ORDER BY score DESC, length(word) ASC LIMIT 50",
                 new String[]{ code, code + "%" }
             );
             while (cursor.moveToNext()) {
@@ -86,7 +86,7 @@ public class BopomofoEngine {
                 if (related != null && !related.isEmpty()) {
                     String[] relWords = related.split("\\|");
                     for (String r : relWords) {
-                        if (!r.isEmpty() && !list.contains(r) && list.size() < 50) list.add(r);
+                        if (!r.isEmpty() && !list.contains(r) && list.size() < 60) list.add(r);
                     }
                 }
             }
