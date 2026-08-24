@@ -135,7 +135,7 @@ public class IosIMEInputMethodService extends InputMethodService {
     private final String[] ROW_A2 = {"ㄍ", "ㄎ", "ㄏ", "ㄐ", "ㄑ", "ㄒ", "ㄧ", "ㄨ", "ㄩ"};
     private final String[] ROW_A3 = {"PAGE_TOGGLE", "ㄓ", "ㄔ", "ㄕ", "ㄖ", "ㄗ", "ㄘ", "ㄙ", "BACKSPACE"};
 
-    // 注音 B 頁 (8, 8, 6) - 包含左側退縮佈局
+    // 注音 B 頁 (8, 8, 6)
     private final String[] ROW_B1 = {"ㄚ", "ㄛ", "ㄜ", "ㄝ", "ㄞ", "ㄟ", "ㄠ", "ㄡ"};
     private final String[] ROW_B2 = {"ㄢ", "ㄣ", "ㄤ", "ㄥ", "ㄦ", "ㄧ", "ㄨ", "ㄩ"};
     private final String[] ROW_B3 = {"PAGE_TOGGLE", "ˊ", "ˇ", "ˋ", "˙", "BACKSPACE"};
@@ -151,12 +151,12 @@ public class IosIMEInputMethodService extends InputMethodService {
     private final String[] ROW_NUM3_ZH = {"#+=", "。", "，", "、", "？", "！", "「", "」", "BACKSPACE"};
 
     private final String[] ROW_NUM2_EN = {"-", "/", ":", ";", "(", ")", "$", "&", "@", "\""};
-    private final String[] ROW_NUM3_EN = {"#+=", ".", ",", "?", "!", "'", "BACKSPACE"};
+    private final String[] ROW_NUM3_EN = {"#+=", ".", ",", "?", "!", "'", "\"", "BACKSPACE"};
 
     // #+= 符號第二頁
     private final String[] ROW_SYM1 = {"[", "]", "{", "}", "#", "%", "^", "*", "+", "="};
-    private final String[] ROW_SYM2 = {"_", "\\", "|", "~", "<", ">", "$", "•", "`", "§"};
-    private final String[] ROW_SYM3 = {"123", "...", ",", "?", "!", "'", "BACKSPACE"};
+    private final String[] ROW_SYM2 = {"_", "\\", "|", "~", "<", ">", "『", "』", "•", "¥"};
+    private final String[] ROW_SYM3 = {"123", "…", "、", "\\", "—", "·", "BACKSPACE"};
 
     // 大量 Emoji 列表 (120+ 常用表情與符號)
     private final String[] EMOJIS = {
@@ -309,32 +309,32 @@ public class IosIMEInputMethodService extends InputMethodService {
         switch (currentMode) {
             case BOPOMOFO:
                 if (!isPageB) {
-                    addRow(ROW_A1, 46, false);
-                    addRow(ROW_A2, 46, false);
-                    addRow(ROW_A3, 46, false);
+                    addRow(ROW_A1, 46, false, false);
+                    addRow(ROW_A2, 46, false, false);
+                    addRow(ROW_A3, 46, false, false);
                 } else {
-                    addRow(ROW_B1, 46, false);
-                    addRow(ROW_B2, 46, false);
-                    addRow(ROW_B3, 46, true);
+                    addRow(ROW_B1, 46, false, true);
+                    addRow(ROW_B2, 46, false, true);
+                    addRow(ROW_B3, 46, true, false);
                 }
                 addBottomRow(46, "123", true);
                 break;
             case ENGLISH:
-                addRow(ROW_EN1, 46, false);
-                addRow(ROW_EN2, 46, false);
-                addRow(ROW_EN3, 46, false);
+                addRow(ROW_EN1, 46, false, false);
+                addRow(ROW_EN2, 46, false, false);
+                addRow(ROW_EN3, 46, false, false);
                 addBottomRow(46, "123", false);
                 break;
             case SYMBOLS_1:
-                addRow(ROW_NUM1, 46, false);
-                addRow(currentMode == Mode.ENGLISH ? ROW_NUM2_EN : ROW_NUM2_ZH, 46, false);
-                addRow(currentMode == Mode.ENGLISH ? ROW_NUM3_EN : ROW_NUM3_ZH, 46, false);
+                addRow(ROW_NUM1, 46, false, false);
+                addRow(currentMode == Mode.ENGLISH ? ROW_NUM2_EN : ROW_NUM2_ZH, 46, false, false);
+                addRow(currentMode == Mode.ENGLISH ? ROW_NUM3_EN : ROW_NUM3_ZH, 46, false, false);
                 addBottomRow(46, "ㄅㄆㄇ", false);
                 break;
             case SYMBOLS_2:
-                addRow(ROW_SYM1, 46, false);
-                addRow(ROW_SYM2, 46, false);
-                addRow(ROW_SYM3, 46, false);
+                addRow(ROW_SYM1, 46, false, false);
+                addRow(ROW_SYM2, 46, false, false);
+                addRow(ROW_SYM3, 46, false, false);
                 addBottomRow(46, "ㄅㄆㄇ", false);
                 break;
             case EMOJI:
@@ -364,7 +364,7 @@ public class IosIMEInputMethodService extends InputMethodService {
         addBottomRow(46, "ㄅㄆㄇ", false);
     }
 
-    private void addRow(String[] keys, int heightDp, boolean isRowB3) {
+    private void addRow(String[] keys, int heightDp, boolean isRowB3, boolean isIndentLeft) {
         LinearLayout row = new LinearLayout(this);
         row.setLayoutParams(new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, dpToPx(heightDp)
@@ -372,6 +372,12 @@ public class IosIMEInputMethodService extends InputMethodService {
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER);
         row.setPadding(0, dpToPx(2), 0, dpToPx(2));
+
+        if (isIndentLeft) {
+            View spacer = new View(this);
+            spacer.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.45f));
+            row.addView(spacer);
+        }
 
         for (String key : keys) {
             Button btn = new Button(this);
@@ -660,17 +666,20 @@ public class IosIMEInputMethodService extends InputMethodService {
             ic.commitText(item.text, 1);
         }
 
+        // 選完字後自動收回下拉選單
         if (isCandidateExpanded) {
             toggleCandidateExpansion();
         }
 
         if (item.consumedLength > 0 && item.consumedLength < composingCode.length()) {
+            // 連打：扣除已選取的注音字根，保留剩餘注音
             composingCode.delete(0, item.consumedLength);
             updateCandidates();
             updateComposingPreview();
             isPageB = false;
             renderKeyboard();
         } else {
+            // 完整選字：載入關聯聯想詞庫供接續選擇
             composingCode.setLength(0);
             candidatesList.clear();
             if (currentMode == Mode.BOPOMOFO) {
