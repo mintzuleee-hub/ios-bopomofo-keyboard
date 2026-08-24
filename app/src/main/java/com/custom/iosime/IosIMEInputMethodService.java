@@ -1,9 +1,15 @@
 package com.custom.iosime;
 
+import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.inputmethodservice.InputMethodService;
+import android.media.AudioManager;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.Vibrator;
+import android.os.VibrationEffect;
 import android.speech.RecognizerIntent;
 import android.view.Gravity;
 import android.view.LayoutInflater;
@@ -12,9 +18,12 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.InputConnection;
 import android.widget.Button;
+import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Toast;
 import androidx.annotation.NonNull;
+import androidx.core.content.ContextCompat;
 import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
@@ -37,16 +46,81 @@ public class IosIMEInputMethodService extends InputMethodService {
     private RecyclerView rvCandidates;
     private RecyclerView rvCandidatesExpanded;
     private TextView tvExpandCandidates;
+    private TextView tvComposing;
     private CandidateAdapter candidateAdapter;
     private CandidateAdapter expandedCandidateAdapter;
     private BopomofoEngine engine;
+    private android.speech.SpeechRecognizer speechRecognizer;
+    private boolean isListening = false;
+    private View cachedRootView;
+
+    // 使用者偏好設定（深色模式 / 聲音 / 震動）
+    private boolean isDarkMode = true;
+    private boolean soundEnabled = false;
+    private boolean vibrationEnabled = true;
+    private Vibrator vibrator;
+    private AudioManager audioManager;
+
+    private void loadSettings() {
+        SharedPreferences prefs = getSharedPreferences(SettingsActivity.PREFS_NAME, MODE_PRIVATE);
+        isDarkMode = prefs.getBoolean(SettingsActivity.KEY_DARK_MODE, true);
+        soundEnabled = prefs.getBoolean(SettingsActivity.KEY_SOUND, false);
+        vibrationEnabled = prefs.getBoolean(SettingsActivity.KEY_VIBRATION, true);
+        CandidateAdapter.darkMode = isDarkMode;
+        if (vibrator == null) vibrator = (Vibrator) getSystemService(VIBRATOR_SERVICE);
+        if (audioManager == null) audioManager = (AudioManager) getSystemService(AUDIO_SERVICE);
+    }
+
+    private void applyTheme(View root) {
+        root.setBackgroundColor(getColor(isDarkMode ? R.color.ios_bg : R.color.ios_bg_light));
+        View divider = root.findViewById(R.id.candidate_divider_row);
+        if (divider != null) {
+            divider.setBackgroundColor(getColor(isDarkMode ? R.color.ios_candidate_divider : R.color.ios_candidate_divider_light));
+        }
+        if (tvComposing != null) {
+            tvComposing.setTextColor(getColor(isDarkMode ? R.color.ios_subtext_color : R.color.ios_subtext_color_light));
+        }
+        if (tvExpandCandidates != null) {
+            tvExpandCandidates.setTextColor(getColor(isDarkMode ? R.color.ios_subtext_color : R.color.ios_subtext_color_light));
+        }
+        View globeBtn = root.findViewById(R.id.btn_globe);
+        View micBtn = root.findViewById(R.id.btn_mic);
+        int tint = getColor(isDarkMode ? R.color.ios_text_color : R.color.ios_text_color_light);
+        if (globeBtn instanceof ImageButton) ((ImageButton) globeBtn).setImageTintList(android.content.res.ColorStateList.valueOf(tint));
+        if (micBtn instanceof ImageButton) ((ImageButton) micBtn).setImageTintList(android.content.res.ColorStateList.valueOf(tint));
+    }
+
+    private int keyBgNormalRes() {
+        return isDarkMode ? R.drawable.key_bg_normal : R.drawable.key_bg_normal_light;
+    }
+
+    private int keyBgSpecialRes() {
+        return isDarkMode ? R.drawable.key_bg_special : R.drawable.key_bg_special_light;
+    }
+
+    private int keyTextColor() {
+        return getColor(isDarkMode ? R.color.ios_text_color : R.color.ios_text_color_light);
+    }
+
+    private void giveKeyFeedback() {
+        if (vibrationEnabled && vibrator != null && vibrator.hasVibrator()) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                vibrator.vibrate(VibrationEffect.createOneShot(12, VibrationEffect.DEFAULT_AMPLITUDE));
+            } else {
+                vibrator.vibrate(12);
+            }
+        }
+        if (soundEnabled && audioManager != null) {
+            audioManager.playSoundEffect(AudioManager.FX_KEYPRESS_STANDARD);
+        }
+    }
 
     private final StringBuilder composingCode = new StringBuilder();
     private final List<BopomofoEngine.CandidateItem> candidatesList = new ArrayList<>();
 
     // 長按加速刪除控制
     private final Handler deleteHandler = new Handler(Looper.getMainLooper());
-    private int deleteInterval = 100;
+    private int deleteInterval = 50;
     private final Runnable deleteRunnable = new Runnable() {
         @Override
         public void run() {
@@ -56,12 +130,12 @@ public class IosIMEInputMethodService extends InputMethodService {
         }
     };
 
-    // 注音 A 頁
+    // 注音 A 頁 (8, 9, 9)
     private final String[] ROW_A1 = {"ㄅ", "ㄆ", "ㄇ", "ㄈ", "ㄉ", "ㄊ", "ㄋ", "ㄌ"};
     private final String[] ROW_A2 = {"ㄍ", "ㄎ", "ㄏ", "ㄐ", "ㄑ", "ㄒ", "ㄧ", "ㄨ", "ㄩ"};
     private final String[] ROW_A3 = {"PAGE_TOGGLE", "ㄓ", "ㄔ", "ㄕ", "ㄖ", "ㄗ", "ㄘ", "ㄙ", "BACKSPACE"};
 
-    // 注音 B 頁
+    // 注音 B 頁 (8, 8, 6) - 包含左側退縮佈局
     private final String[] ROW_B1 = {"ㄚ", "ㄛ", "ㄜ", "ㄝ", "ㄞ", "ㄟ", "ㄠ", "ㄡ"};
     private final String[] ROW_B2 = {"ㄢ", "ㄣ", "ㄤ", "ㄥ", "ㄦ", "ㄧ", "ㄨ", "ㄩ"};
     private final String[] ROW_B3 = {"PAGE_TOGGLE", "ˊ", "ˇ", "ˋ", "˙", "BACKSPACE"};
@@ -74,7 +148,7 @@ public class IosIMEInputMethodService extends InputMethodService {
     // 123 符號第一頁 (注音模式為全形，英文模式為半形)
     private final String[] ROW_NUM1 = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "0"};
     private final String[] ROW_NUM2_ZH = {"-", "/", "：", "；", "（", "）", "$", "&", "@", "”"};
-    private final String[] ROW_NUM3_ZH = {"#+=", "。", "，", "、", "？", "！", "‘", "BACKSPACE"};
+    private final String[] ROW_NUM3_ZH = {"#+=", "。", "，", "、", "？", "！", "「", "」", "BACKSPACE"};
 
     private final String[] ROW_NUM2_EN = {"-", "/", ":", ";", "(", ")", "$", "&", "@", "\""};
     private final String[] ROW_NUM3_EN = {"#+=", ".", ",", "?", "!", "'", "BACKSPACE"};
@@ -103,11 +177,16 @@ public class IosIMEInputMethodService extends InputMethodService {
 
     @Override
     public View onCreateInputView() {
+        loadSettings();
         View root = LayoutInflater.from(this).inflate(R.layout.keyboard_view, null);
+        cachedRootView = root;
         keyboardRowsContainer = root.findViewById(R.id.keyboard_rows_container);
         rvCandidates = root.findViewById(R.id.rv_candidates);
         rvCandidatesExpanded = root.findViewById(R.id.rv_candidates_expanded);
         tvExpandCandidates = root.findViewById(R.id.tv_expand_candidates);
+        tvComposing = root.findViewById(R.id.tv_composing);
+
+        applyTheme(root);
 
         rvCandidates.setLayoutManager(new LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false));
         candidateAdapter = new CandidateAdapter(candidatesList, this::onCandidateSelected);
@@ -135,6 +214,7 @@ public class IosIMEInputMethodService extends InputMethodService {
     }
 
     private void switchKeyboardMode() {
+        finishPendingComposing();
         clearComposing();
         if (currentMode == Mode.BOPOMOFO) {
             currentMode = Mode.ENGLISH;
@@ -146,14 +226,81 @@ public class IosIMEInputMethodService extends InputMethodService {
         renderKeyboard();
     }
 
+    private void finishPendingComposing() {
+        if (currentMode == Mode.ENGLISH && composingCode.length() > 0) {
+            InputConnection ic = getCurrentInputConnection();
+            if (ic != null) ic.finishComposingText();
+        }
+    }
+
     private void startVoiceRecognition() {
-        try {
-            Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
-            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-            intent.putExtra(RecognizerIntent.EXTRA_PROMPT, "請說話...");
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            startActivity(intent);
-        } catch (Exception e) {}
+        if (ContextCompat.checkSelfPermission(this, android.Manifest.permission.RECORD_AUDIO)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            Toast.makeText(this, "請先在「iOS注音輸入法」設定頁開啟麥克風權限", Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (!android.speech.SpeechRecognizer.isRecognitionAvailable(this)) {
+            Toast.makeText(this, "這台裝置不支援語音輸入", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (isListening) {
+            stopVoiceRecognition();
+            return;
+        }
+
+        if (speechRecognizer == null) {
+            speechRecognizer = android.speech.SpeechRecognizer.createSpeechRecognizer(this);
+            speechRecognizer.setRecognitionListener(new android.speech.RecognitionListener() {
+                @Override public void onReadyForSpeech(android.os.Bundle params) {}
+                @Override public void onBeginningOfSpeech() {}
+                @Override public void onRmsChanged(float rmsdB) {}
+                @Override public void onBufferReceived(byte[] buffer) {}
+                @Override public void onEndOfSpeech() { isListening = false; }
+                @Override public void onError(int error) {
+                    isListening = false;
+                    updateMicIcon();
+                }
+                @Override public void onResults(android.os.Bundle results) {
+                    isListening = false;
+                    ArrayList<String> matches = results.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION);
+                    if (matches != null && !matches.isEmpty()) {
+                        commitTextDirectly(matches.get(0));
+                    }
+                    updateMicIcon();
+                }
+                @Override public void onPartialResults(android.os.Bundle partialResults) {}
+                @Override public void onEvent(int eventType, android.os.Bundle params) {}
+            });
+        }
+
+        Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "zh-TW");
+        intent.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName());
+        speechRecognizer.startListening(intent);
+        isListening = true;
+        updateMicIcon();
+    }
+
+    private void stopVoiceRecognition() {
+        if (speechRecognizer != null) speechRecognizer.stopListening();
+        isListening = false;
+        updateMicIcon();
+    }
+
+    private void updateMicIcon() {
+        if (cachedRootView == null) return;
+        View micBtn = cachedRootView.findViewById(R.id.btn_mic);
+        if (micBtn != null) micBtn.setAlpha(isListening ? 0.4f : 1.0f);
+    }
+
+    @Override
+    public void onDestroy() {
+        super.onDestroy();
+        if (speechRecognizer != null) {
+            speechRecognizer.destroy();
+            speechRecognizer = null;
+        }
     }
 
     private void renderKeyboard() {
@@ -180,8 +327,8 @@ public class IosIMEInputMethodService extends InputMethodService {
                 break;
             case SYMBOLS_1:
                 addRow(ROW_NUM1, 46, false);
-                addRow(isPageB ? ROW_NUM2_EN : ROW_NUM2_ZH, 46, false);
-                addRow(isPageB ? ROW_NUM3_EN : ROW_NUM3_ZH, 46, false);
+                addRow(currentMode == Mode.ENGLISH ? ROW_NUM2_EN : ROW_NUM2_ZH, 46, false);
+                addRow(currentMode == Mode.ENGLISH ? ROW_NUM3_EN : ROW_NUM3_ZH, 46, false);
                 addBottomRow(46, "ㄅㄆㄇ", false);
                 break;
             case SYMBOLS_2:
@@ -233,51 +380,51 @@ public class IosIMEInputMethodService extends InputMethodService {
             lp.setMargins(dpToPx(2), 0, dpToPx(2), 0);
             btn.setLayoutParams(lp);
             btn.setTextSize(19);
-            btn.setTextColor(getColor(R.color.ios_text_color));
+            btn.setTextColor(keyTextColor());
             btn.setPadding(0, 0, 0, 0);
 
             if ("PAGE_TOGGLE".equals(key)) {
                 btn.setText(isPageB ? "⬆" : "⇧");
                 btn.setTextSize(17);
-                btn.setBackgroundResource(R.drawable.key_bg_special);
-                btn.setOnClickListener(v -> {
+                btn.setBackgroundResource(keyBgSpecialRes());
+                setInstantPress(btn, () -> {
                     isPageB = !isPageB;
                     renderKeyboard();
                 });
             } else if ("BACKSPACE".equals(key)) {
                 btn.setText("⌫");
                 btn.setTextSize(17);
-                btn.setBackgroundResource(R.drawable.key_bg_special);
+                btn.setBackgroundResource(keyBgSpecialRes());
                 setupBackspaceContinuousDelete(btn);
             } else if ("SHIFT".equals(key)) {
                 btn.setText(isShift ? "⬆" : "⇧");
                 btn.setTextSize(17);
-                btn.setBackgroundResource(R.drawable.key_bg_special);
-                btn.setOnClickListener(v -> {
+                btn.setBackgroundResource(keyBgSpecialRes());
+                setInstantPress(btn, () -> {
                     isShift = !isShift;
                     renderKeyboard();
                 });
             } else if ("#+=".equals(key)) {
                 btn.setText("#+=");
                 btn.setTextSize(15);
-                btn.setBackgroundResource(R.drawable.key_bg_special);
-                btn.setOnClickListener(v -> {
+                btn.setBackgroundResource(keyBgSpecialRes());
+                setInstantPress(btn, () -> {
                     currentMode = Mode.SYMBOLS_2;
                     renderKeyboard();
                 });
             } else if ("123".equals(key) && currentMode == Mode.SYMBOLS_2) {
                 btn.setText("123");
                 btn.setTextSize(15);
-                btn.setBackgroundResource(R.drawable.key_bg_special);
-                btn.setOnClickListener(v -> {
+                btn.setBackgroundResource(keyBgSpecialRes());
+                setInstantPress(btn, () -> {
                     currentMode = Mode.SYMBOLS_1;
                     renderKeyboard();
                 });
             } else {
                 String displayKey = (currentMode == Mode.ENGLISH && isShift) ? key.toUpperCase() : key;
                 btn.setText(displayKey);
-                btn.setBackgroundResource(R.drawable.key_bg_normal);
-                btn.setOnClickListener(v -> handleSymbol(displayKey));
+                btn.setBackgroundResource(keyBgNormalRes());
+                setInstantPress(btn, () -> handleSymbol(displayKey));
             }
             row.addView(btn);
         }
@@ -294,7 +441,9 @@ public class IosIMEInputMethodService extends InputMethodService {
         row.setPadding(0, dpToPx(2), 0, dpToPx(2));
 
         Button btn123 = createBottomKey(modeSwitchText, 1.3f, true);
-        btn123.setOnClickListener(v -> {
+        setInstantPress(btn123, () -> {
+            finishPendingComposing();
+            clearComposing();
             if ("123".equals(modeSwitchText)) {
                 currentMode = Mode.SYMBOLS_1;
             } else {
@@ -304,17 +453,19 @@ public class IosIMEInputMethodService extends InputMethodService {
         });
 
         Button btnEmoji = createBottomKey(currentMode == Mode.EMOJI ? "ABC" : "😊", 1.0f, true);
-        btnEmoji.setOnClickListener(v -> {
+        setInstantPress(btnEmoji, () -> {
+            finishPendingComposing();
+            clearComposing();
             currentMode = (currentMode == Mode.EMOJI) ? Mode.BOPOMOFO : Mode.EMOJI;
             renderKeyboard();
         });
 
         String spaceText = (currentMode == Mode.BOPOMOFO) ? (composingCode.length() > 0 ? "注" : "空白") : "space";
         Button btnSpace = createBottomKey(spaceText, 4.3f, false);
-        btnSpace.setOnClickListener(v -> handleSpace());
+        setInstantPress(btnSpace, this::handleSpace);
 
         Button btnEnter = createBottomKey("⏎", 1.4f, true);
-        btnEnter.setOnClickListener(v -> {
+        setInstantPress(btnEnter, () -> {
             if (composingCode.length() > 0) {
                 commitTextDirectly(composingCode.toString());
             } else {
@@ -329,6 +480,25 @@ public class IosIMEInputMethodService extends InputMethodService {
         row.addView(btnEnter);
 
         keyboardRowsContainer.addView(row);
+    }
+
+    private void setInstantPress(Button btn, Runnable action) {
+        btn.setOnTouchListener((v, event) -> {
+            switch (event.getAction()) {
+                case MotionEvent.ACTION_DOWN:
+                    v.setPressed(true);
+                    giveKeyFeedback();
+                    action.run();
+                    return true;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    v.setPressed(false);
+                    v.performClick();
+                    return true;
+            }
+            return false;
+        });
+        btn.setOnClickListener(v -> {});
     }
 
     private void setupBackspaceContinuousDelete(Button btn) {
@@ -355,14 +525,16 @@ public class IosIMEInputMethodService extends InputMethodService {
         btn.setLayoutParams(lp);
         btn.setText(text);
         btn.setTextSize(15);
-        btn.setTextColor(getColor(R.color.ios_text_color));
-        btn.setBackgroundResource(special ? R.drawable.key_bg_special : R.drawable.key_bg_normal);
+        btn.setTextColor(keyTextColor());
+        btn.setBackgroundResource(special ? keyBgSpecialRes() : keyBgNormalRes());
         return btn;
     }
 
     private void handleSymbol(String symbol) {
         if (currentMode == Mode.ENGLISH) {
             composingCode.append(symbol);
+            InputConnection ic = getCurrentInputConnection();
+            if (ic != null) ic.setComposingText(composingCode.toString(), 1);
             updateEnglishCandidates();
             return;
         } else if (currentMode != Mode.BOPOMOFO) {
@@ -381,9 +553,23 @@ public class IosIMEInputMethodService extends InputMethodService {
             renderKeyboard();
         }
         updateCandidates();
+        updateComposingPreview();
     }
 
     private void handleSpace() {
+        if (currentMode == Mode.ENGLISH) {
+            InputConnection ic = getCurrentInputConnection();
+            if (composingCode.length() > 0) {
+                if (!candidatesList.isEmpty()) {
+                    onCandidateSelected(candidatesList.get(0));
+                }
+                if (ic != null) ic.commitText(" ", 1);
+            } else if (ic != null) {
+                ic.commitText(" ", 1);
+            }
+            return;
+        }
+        // 注音模式：若目前有注音組字，空白鍵優先選取第一個候選字上屏（一聲選定）
         if (composingCode.length() > 0) {
             if (!candidatesList.isEmpty()) {
                 onCandidateSelected(candidatesList.get(0));
@@ -404,9 +590,15 @@ public class IosIMEInputMethodService extends InputMethodService {
                 renderKeyboard();
             }
             if (currentMode == Mode.ENGLISH) {
+                InputConnection ic = getCurrentInputConnection();
+                if (ic != null) {
+                    if (composingCode.length() > 0) ic.setComposingText(composingCode.toString(), 1);
+                    else ic.commitText("", 1);
+                }
                 updateEnglishCandidates();
             } else {
                 updateCandidates();
+                updateComposingPreview();
             }
         } else {
             InputConnection ic = getCurrentInputConnection();
@@ -452,6 +644,7 @@ public class IosIMEInputMethodService extends InputMethodService {
         }
         candidateAdapter.notifyDataSetChanged();
         expandedCandidateAdapter.notifyDataSetChanged();
+        updateComposingPreview();
 
         if (isCandidateExpanded) toggleCandidateExpansion();
 
@@ -467,14 +660,17 @@ public class IosIMEInputMethodService extends InputMethodService {
             ic.commitText(item.text, 1);
         }
 
+        if (isCandidateExpanded) {
+            toggleCandidateExpansion();
+        }
+
         if (item.consumedLength > 0 && item.consumedLength < composingCode.length()) {
-            // 連打：扣除已選取的注音字根，保留剩餘的注音繼續打
             composingCode.delete(0, item.consumedLength);
             updateCandidates();
+            updateComposingPreview();
             isPageB = false;
             renderKeyboard();
         } else {
-            // 完整選字：載入關聯聯想詞庫供接續選擇
             composingCode.setLength(0);
             candidatesList.clear();
             if (currentMode == Mode.BOPOMOFO) {
@@ -482,6 +678,7 @@ public class IosIMEInputMethodService extends InputMethodService {
             }
             candidateAdapter.notifyDataSetChanged();
             expandedCandidateAdapter.notifyDataSetChanged();
+            updateComposingPreview();
             if (isPageB) {
                 isPageB = false;
                 renderKeyboard();
@@ -493,9 +690,20 @@ public class IosIMEInputMethodService extends InputMethodService {
         return (int) (dp * getResources().getDisplayMetrics().density + 0.5f);
     }
 
+    private void updateComposingPreview() {
+        if (tvComposing == null) return;
+        if (composingCode.length() > 0 && currentMode == Mode.BOPOMOFO) {
+            tvComposing.setText(composingCode.toString());
+            tvComposing.setVisibility(View.VISIBLE);
+        } else {
+            tvComposing.setVisibility(View.GONE);
+        }
+    }
+
     private static class CandidateAdapter extends RecyclerView.Adapter<CandidateAdapter.ViewHolder> {
         private final List<BopomofoEngine.CandidateItem> list;
         private final OnItemClick listener;
+        static boolean darkMode = true;
 
         interface OnItemClick {
             void onClick(BopomofoEngine.CandidateItem item);
@@ -517,6 +725,8 @@ public class IosIMEInputMethodService extends InputMethodService {
         public void onBindViewHolder(@NonNull ViewHolder holder, int position) {
             BopomofoEngine.CandidateItem item = list.get(position);
             holder.tv.setText(item.text);
+            holder.tv.setTextColor(holder.tv.getContext().getColor(
+                    darkMode ? R.color.ios_text_color : R.color.ios_text_color_light));
             holder.itemView.setOnClickListener(v -> listener.onClick(item));
         }
 
